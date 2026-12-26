@@ -106,6 +106,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <div class="actions">
 <button onclick="startVoiceCall()">📞 Voice call</button>
 <button onclick="startVideoCall()">🎥 Video call</button>
+<button class="secondary" onclick="enableCallAlerts()">🔔 Enable call alerts</button>
 <button class="danger" onclick="endVoiceCall()">End call</button>
 </div>
 <p id="callStatus" class="status">Choose a contact to make a voice call.</p>
@@ -462,6 +463,33 @@ function makePeerConnection() {
   return pc;
 }
 
+async function enableCallAlerts() {
+  if (!("Notification" in window)) {
+    setCallStatus("This browser does not support notification alerts. Keep Prof Cal open to see incoming calls.");
+    return;
+  }
+  const permission = await Notification.requestPermission();
+  setCallStatus(permission === "granted" ? "Call notifications enabled on this device." : "Notifications were not enabled. Keep Prof Cal open to see incoming calls.");
+}
+
+function notifyIncomingCall(call) {
+  const kind = call.call_type === "video" ? "video" : "voice";
+  const caller = getContactName(call.caller_id);
+  if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
+  if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
+    const notice = new Notification("Prof Cal — Incoming " + kind + " call", {
+      body: caller + " is calling you.",
+      tag: "profcal-call-" + call.id,
+      renotify: true
+    });
+    notice.onclick = () => {
+      window.focus();
+      $("incomingCallPanel").classList.remove("hidden");
+      notice.close();
+    };
+  }
+}
+
 function setupIncomingCallListener() {
   if (incomingCallChannel) db.removeChannel(incomingCallChannel);
 
@@ -478,7 +506,8 @@ function setupIncomingCallListener() {
         $("incomingCallText").textContent =
           "Incoming " + (call.call_type || "voice") + " call from " + getContactName(call.caller_id);
         $("incomingCallPanel").classList.remove("hidden");
-        setCallStatus("Incoming call...");
+        setCallStatus("Incoming call from " + getContactName(call.caller_id) + ". Answer or decline.");
+        notifyIncomingCall(call);
       }
     })
     .subscribe();
