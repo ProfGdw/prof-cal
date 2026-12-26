@@ -37,7 +37,7 @@ button.danger{background:#48232b;color:#ffdce1}
 .message.mine{margin-left:auto;background:#145545}
 .message small{display:block;font-size:10px;color:#c0d4d4;margin-top:5px}
 #conversationTitle{color:var(--mint)}
-.call-panel{background:#0d192a;border:1px solid var(--border);border-radius:10px;padding:12px;margin:12px 0}
+.call-panel{background:#0d192a;border:1px solid var(--border);border-radius:10px;padding:12px;margin:12px 0}.video-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}.video-grid video{width:100%;min-height:150px;background:#050a12;border-radius:10px;object-fit:cover}@media(max-width:500px){.video-grid{grid-template-columns:1fr}}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 @media(max-width:650px){.layout{grid-template-columns:1fr}.chat-box{height:300px}}
 </style>
@@ -105,6 +105,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 
 <div class="actions">
 <button onclick="startVoiceCall()">📞 Voice call</button>
+<button onclick="startVideoCall()">🎥 Video call</button>
 <button class="danger" onclick="endVoiceCall()">End call</button>
 </div>
 <p id="callStatus" class="status">Choose a contact to make a voice call.</p>
@@ -117,6 +118,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 </div>
 </div>
 <audio id="remoteAudio" autoplay playsinline></audio>
+<div class="video-grid"><video id="localVideo" autoplay muted playsinline></video><video id="remoteVideo" autoplay playsinline></video></div>
 
 <div class="chat-box" id="messages"></div>
 <label>Message</label>
@@ -149,6 +151,7 @@ let incomingCall = null;
 let callUpdateChannel = null;
 let incomingCallChannel = null;
 let callBusy = false;
+let currentCallType = "voice";
 
 // STUN helps peers discover their public network route.
 // A TURN relay is still needed for reliable calls on restrictive networks.
@@ -439,16 +442,16 @@ function makePeerConnection() {
   const pc = new RTCPeerConnection(rtcConfig);
 
   pc.ontrack = event => {
-    const audio = $("remoteAudio");
-    audio.srcObject = event.streams[0];
-    audio.play().catch(() => {
-      setCallStatus("Tap the page once to allow call audio playback.");
-    });
+    const stream = event.streams[0];
+    $("remoteAudio").srcObject = stream;
+    if (stream.getVideoTracks().length) $("remoteVideo").srcObject = stream;
+    $("remoteAudio").play().catch(() => setCallStatus("Tap the page once to allow call audio playback."));
+    $("remoteVideo").play().catch(() => {});
   };
 
   pc.onconnectionstatechange = () => {
     if (pc.connectionState === "connected") {
-      setCallStatus("Connected. You are on a voice call.");
+      setCallStatus("Connected. You are on a " + currentCallType + " call.");
     } else if (pc.connectionState === "failed") {
       setCallStatus("Connection failed. This network may need a TURN relay.");
     } else if (pc.connectionState === "disconnected") {
@@ -473,7 +476,7 @@ function setupIncomingCallListener() {
       if (call.status === "ringing" && !activeCall && !callBusy) {
         incomingCall = call;
         $("incomingCallText").textContent =
-          "Incoming call from " + getContactName(call.caller_id);
+          "Incoming " + (call.call_type || "voice") + " call from " + getContactName(call.caller_id);
         $("incomingCallPanel").classList.remove("hidden");
         setCallStatus("Incoming call...");
       }
@@ -481,7 +484,13 @@ function setupIncomingCallListener() {
     .subscribe();
 }
 
+async function startVideoCall() {
+  currentCallType = "video";
+  await startVoiceCall();
+}
+
 async function startVoiceCall() {
+  if (currentCallType !== "video") currentCallType = "voice";
   if (!currentUser) return;
   if (!activeRecipient) {
     setCallStatus("Choose a saved contact first.");
@@ -498,11 +507,9 @@ async function startVoiceCall() {
 
   callBusy = true;
   try {
-    setCallStatus("Requesting microphone permission...");
-    localStream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: false
-    });
+    setCallStatus("Requesting " + (currentCallType === "video" ? "camera and microphone" : "microphone") + " permission...");
+    localStream = await navigator.mediaDevices.getUserMedia({audio:true,video:currentCallType === "video"});
+    if (currentCallType === "video") $("localVideo").srcObject = localStream;
 
     peerConnection = makePeerConnection();
     localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
@@ -515,6 +522,7 @@ async function startVoiceCall() {
     const { data, error } = await db.from("call_sessions").insert({
       caller_id: currentUser.id,
       callee_id: activeRecipient,
+      call_type: currentCallType,
       status: "ringing",
       offer: peerConnection.localDescription.toJSON()
     }).select().single();
@@ -564,6 +572,7 @@ function watchCallUpdates(callId) {
 
 async function acceptVoiceCall() {
   if (!incomingCall || activeCall || callBusy) return;
+  currentCallType = incomingCall.call_type || "voice";
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     setCallStatus("Microphone access requires HTTPS and a supported browser.");
     return;
@@ -573,11 +582,9 @@ async function acceptVoiceCall() {
   callBusy = true;
 
   try {
-    setCallStatus("Requesting microphone permission...");
-    localStream = await navigator.mediaDevices.getUserMedia({
-      audio: true,
-      video: false
-    });
+    setCallStatus("Requesting " + (currentCallType === "video" ? "camera and microphone" : "microphone") + " permission...");
+    localStream = await navigator.mediaDevices.getUserMedia({audio:true,video:currentCallType === "video"});
+    if (currentCallType === "video") $("localVideo").srcObject = localStream;
 
     peerConnection = makePeerConnection();
     localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
@@ -660,6 +667,9 @@ async function cleanupVoiceCall() {
     localStream = null;
   }
   $("remoteAudio").srcObject = null;
+  $("localVideo").srcObject = null;
+  $("remoteVideo").srcObject = null;
+  currentCallType = "voice";
   activeCall = null;
   incomingCall = null;
   $("incomingCallPanel").classList.add("hidden");
