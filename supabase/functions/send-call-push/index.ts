@@ -14,7 +14,8 @@ type CallWebhook = {
   };
 };
 
-Deno.serve(withSupabase({ auth: "secret" }, async (req, ctx) => {
+export default {
+  fetch: withSupabase({ auth: "secret" }, async (req, ctx) => {
   if (req.method !== "POST") {
     return Response.json({ error: "Method not allowed" }, { status: 405 });
   }
@@ -80,4 +81,5 @@ Deno.serve(withSupabase({ auth: "secret" }, async (req, ctx) => {
     sent: results.filter(result => result.ok).length,
     failed: results.filter(result => !result.ok).length
   });
-}));
+  }),
+};
