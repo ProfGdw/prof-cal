@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prof Cal Push Key Setup</title>
+<style>
+body{font:16px Arial,sans-serif;background:#0b1220;color:#f4f7fb;max-width:720px;margin:30px auto;padding:18px}
+h1{color:#58e0bd}button{padding:13px 18px;border:0;border-radius:8px;background:#58e0bd;font-weight:bold}
+textarea{width:100%;min-height:76px;margin:8px 0 16px;padding:10px;box-sizing:border-box;background:#132038;color:white;border:1px solid #39506b;border-radius:8px}
+.note{color:#a8b8ca;font-size:14px;line-height:1.5}
+</style>
+</head>
+<body>
+<h1>Prof Cal — Push key setup</h1>
+<p class="note">This page creates the Web Push keys on this device only. It does not send or save them anywhere. Keep the private key secret; only put it in Supabase Edge Function secrets. Never put the private key in GitHub or the app.</p>
+<button id="generate">Generate secure keys</button>
+<h3>Public key (will be used in Prof Cal)</h3>
+<textarea id="publicKey" readonly placeholder="Tap Generate secure keys"></textarea>
+<h3>Private key (Supabase secret: VAPID_PRIVATE_KEY)</h3>
+<textarea id="privateKey" readonly placeholder="Keep this private"></textarea>
+<p class="note" id="status"></p>
+<script>
+const b64url = bytes => {
+  let binary = "";
+  bytes.forEach(byte => binary += String.fromCharCode(byte));
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+};
+document.getElementById("generate").addEventListener("click", async () => {
+  const status = document.getElementById("status");
+  status.textContent = "Generating keys on this device…";
+  try {
+    const pair = await crypto.subtle.generateKey(
+      { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]
+    );
+    const publicRaw = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+    document.getElementById("publicKey").value = b64url(publicRaw);
+    document.getElementById("privateKey").value = privateJwk.d;
+    status.textContent = "Keys generated locally. Copy the private key into Supabase secrets only. If you generate another pair, replace both keys together.";
+  } catch (error) {
+    status.textContent = "Could not generate keys: " + error.message + ". Open this page in a modern browser over HTTPS.";
+  }
+});
+</script>
+</body>
+</html>
