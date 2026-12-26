@@ -137,6 +137,7 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <script>
 const SUPABASE_URL = "https://zfdibodyvwsuojmzfzyf.supabase.co";
 const SUPABASE_KEY = "sb_publishable_J0jGPf2my-4P3bt71fBjng_9Ud_QBUv";
+const VAPID_PUBLIC_KEY = "PASTE_PUBLIC_VAPID_KEY_HERE";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let currentUser = null;
@@ -218,6 +219,7 @@ async function showApp(user) {
   renderContacts();
   await refreshRecent();
   setupIncomingCallListener();
+  await showPendingIncomingCall();
 
   if (messageChannel) await db.removeChannel(messageChannel);
   messageChannel = db.channel("profcal-messages-" + user.id)
@@ -463,13 +465,56 @@ function makePeerConnection() {
   return pc;
 }
 
+function urlBase64ToUint8Array(value) {
+  const padding = "=".repeat((4 - value.length % 4) % 4);
+  const base64 = (value + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  return Uint8Array.from([...raw].map(char => char.charCodeAt(0)));
+}
+
 async function enableCallAlerts() {
-  if (!("Notification" in window)) {
-    setCallStatus("This browser does not support notification alerts. Keep Prof Cal open to see incoming calls.");
+  if (!currentUser) {
+    setCallStatus("Sign in before enabling call alerts.");
     return;
   }
-  const permission = await Notification.requestPermission();
-  setCallStatus(permission === "granted" ? "Call notifications enabled on this device." : "Notifications were not enabled. Keep Prof Cal open to see incoming calls.");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    setCallStatus("This browser does not support background push alerts.");
+    return;
+  }
+  if (!VAPID_PUBLIC_KEY || VAPID_PUBLIC_KEY.includes("PASTE_PUBLIC")) {
+    setCallStatus("Push setup is not finished yet. The app needs its public push key.");
+    return;
+  }
+
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== "granted") {
+      setCallStatus("Notification permission was not granted.");
+      return;
+    }
+
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+    }
+
+    const { error } = await db.from("push_subscriptions").upsert({
+      user_id: currentUser.id,
+      endpoint: subscription.endpoint,
+      subscription: subscription.toJSON(),
+      updated_at: new Date().toISOString()
+    }, { onConflict: "endpoint" });
+
+    if (error) throw error;
+    setCallStatus("Background call alerts enabled on this device!");
+  } catch (error) {
+    setCallStatus("Could not enable background alerts: " + error.message);
+  }
 }
 
 function notifyIncomingCall(call) {
@@ -490,6 +535,26 @@ function notifyIncomingCall(call) {
   }
 }
 
+function displayIncomingCall(call) {
+  incomingCall = call;
+  $("incomingCallText").textContent =
+    "Incoming " + (call.call_type || "voice") + " call from " + getContactName(call.caller_id);
+  $("incomingCallPanel").classList.remove("hidden");
+  setCallStatus("Incoming call from " + getContactName(call.caller_id) + ". Answer or decline.");
+}
+
+async function showPendingIncomingCall() {
+  if (!currentUser || activeCall || callBusy) return;
+  const { data, error } = await db.from("call_sessions")
+    .select("*")
+    .eq("callee_id", currentUser.id)
+    .eq("status", "ringing")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!error && data && !activeCall && !callBusy) displayIncomingCall(data);
+}
+
 function setupIncomingCallListener() {
   if (incomingCallChannel) db.removeChannel(incomingCallChannel);
 
@@ -502,11 +567,7 @@ function setupIncomingCallListener() {
     }, payload => {
       const call = payload.new;
       if (call.status === "ringing" && !activeCall && !callBusy) {
-        incomingCall = call;
-        $("incomingCallText").textContent =
-          "Incoming " + (call.call_type || "voice") + " call from " + getContactName(call.caller_id);
-        $("incomingCallPanel").classList.remove("hidden");
-        setCallStatus("Incoming call from " + getContactName(call.caller_id) + ". Answer or decline.");
+        displayIncomingCall(call);
         notifyIncomingCall(call);
       }
     })
