@@ -1,0 +1,148 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101b25">
+<title>PROF CAL</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101b25;color:#f4f7fa;font-family:Arial,sans-serif}
+header{padding:24px;background:#172633;border-bottom:1px solid #29404e}
+h1{margin:0;color:#63e6be;font-size:27px}
+header p{color:#a9bac5;margin:7px 0 0}
+main{max-width:600px;margin:25px auto;padding:16px}
+.card{background:#172633;padding:22px;border-radius:16px;margin-bottom:18px}
+h2{margin-top:0}
+input,button{width:100%;padding:14px;margin:8px 0;border-radius:9px;font-size:15px}
+input{background:#0e1922;border:1px solid #36505e;color:white}
+button{background:#63e6be;color:#10231f;border:0;font-weight:bold;cursor:pointer}
+button.secondary{background:#29404e;color:white}
+#chat{min-height:180px;max-height:350px;overflow:auto;background:#0e1922;padding:12px;border-radius:10px}
+.msg{padding:10px;margin:8px 0;background:#29404e;border-radius:10px;overflow-wrap:anywhere}
+.mine{background:#176b58}
+small,.muted{color:#a9bac5}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+<h1>PROF CAL</h1>
+<p>Your personal communication space</p>
+</header>
+<main>
+<section class="card" id="auth">
+<h2>Welcome to PROF CAL</h2>
+<p class="muted">Create an account or sign in to get started.</p>
+<input id="email" type="email" placeholder="Email address">
+<input id="password" type="password" placeholder="Password">
+<button onclick="signUp()">Create account</button>
+<button class="secondary" onclick="signIn()">Sign in</button>
+<p id="authStatus" class="muted"></p>
+</section>
+
+<section class="card hidden" id="messaging">
+<h2>Your account</h2>
+<p class="muted">Your PROF CAL user ID. Share it with someone you want to message.</p>
+<input id="myId" readonly>
+<button class="secondary" onclick="copyId()">Copy my user ID</button>
+<button class="secondary" onclick="signOut()">Sign out</button>
+
+<h2>Messages</h2>
+<input id="recipient" placeholder="Enter recipient's user ID">
+<div id="chat">Your conversations will appear here.</div>
+<input id="message" placeholder="Write a message..." maxlength="5000">
+<button onclick="sendMessage()">Send message</button>
+<p id="chatStatus" class="muted"></p>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://zfdibodyvwsuojmzfzyf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_J0jGPf2my-4P3bt71fBjng_9Ud_QBUv";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let currentUser = null;
+let channel = null;
+
+async function signUp(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const status=document.getElementById("authStatus");
+ if(!email||password.length<6){status.textContent="Enter an email and a password of at least 6 characters.";return;}
+ const {error}=await db.auth.signUp({email,password});
+ status.textContent=error?error.message:"Account request sent. Check your email if confirmation is required, then sign in.";
+}
+
+async function signIn(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+ const status=document.getElementById("authStatus");
+ const {data,error}=await db.auth.signInWithPassword({email,password});
+ status.textContent=error?error.message:"";
+ if(data.user) await showApp(data.user);
+}
+
+async function showApp(user){
+ currentUser=user;
+ document.getElementById("auth").classList.add("hidden");
+ document.getElementById("messaging").classList.remove("hidden");
+ document.getElementById("myId").value=user.id;
+ await loadMessages();
+ if(channel) await db.removeChannel(channel);
+ channel=db.channel("prof-cal-messages")
+ .on("postgres_changes",{event:"*",schema:"public",table:"messages"},()=>loadMessages())
+ .subscribe();
+}
+
+async function loadMessages(){
+ if(!currentUser)return;
+ const recipient=document.getElementById("recipient").value.trim();
+ if(!recipient){document.getElementById("chat").textContent="Enter the user ID of the person you want to message.";return;}
+ const {data,error}=await db.from("messages").select("*")
+ .or("and(sender_id.eq."+currentUser.id+",recipient_id.eq."+recipient+"),and(sender_id.eq."+recipient+",recipient_id.eq."+currentUser.id+")")
+ .order("created_at",{ascending:true});
+ const box=document.getElementById("chat");
+ if(error){box.textContent=error.message;return;}
+ box.innerHTML="";
+ (data||[]).forEach(m=>{
+  const item=document.createElement("div");
+  item.className="msg"+(m.sender_id===currentUser.id?" mine":"");
+  item.textContent=(m.sender_id===currentUser.id?"You: ":"Them: ")+m.content;
+  box.appendChild(item);
+ });
+ box.scrollTop=box.scrollHeight;
+}
+
+async function sendMessage(){
+ const recipient=document.getElementById("recipient").value.trim();
+ const content=document.getElementById("message").value.trim();
+ const status=document.getElementById("chatStatus");
+ if(!recipient||!content){status.textContent="Enter a recipient ID and a message.";return;}
+ if(recipient===currentUser.id){status.textContent="You cannot message yourself.";return;}
+ const {error}=await db.from("messages").insert({
+  sender_id:currentUser.id,recipient_id:recipient,content
+ });
+ status.textContent=error?error.message:"Message sent.";
+ if(!error){document.getElementById("message").value="";await loadMessages();}
+}
+
+async function copyId(){
+ try{await navigator.clipboard.writeText(currentUser.id);alert("Your user ID has been copied.");}
+ catch(e){alert("Select and copy the ID shown above.");}
+}
+async function signOut(){
+ if(channel)await db.removeChannel(channel);
+ await db.auth.signOut();
+ currentUser=null;
+ document.getElementById("messaging").classList.add("hidden");
+ document.getElementById("auth").classList.remove("hidden");
+}
+document.getElementById("recipient").addEventListener("change",loadMessages);
+db.auth.getSession().then(({data})=>{
+ if(data.session)showApp(data.session.user);
+});
+</script>
+</body>
+</html>
