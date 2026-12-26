@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -38,6 +37,7 @@ button.danger{background:#48232b;color:#ffdce1}
 .message.mine{margin-left:auto;background:#145545}
 .message small{display:block;font-size:10px;color:#c0d4d4;margin-top:5px}
 #conversationTitle{color:var(--mint)}
+.call-panel{background:#0d192a;border:1px solid var(--border);border-radius:10px;padding:12px;margin:12px 0}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 @media(max-width:650px){.layout{grid-template-columns:1fr}.chat-box{height:300px}}
 </style>
@@ -102,6 +102,22 @@ footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
 <div class="panel">
 <h2 id="conversationTitle">Your messages</h2>
 <p id="conversationHint" class="small">Choose a contact or recent chat to start messaging.</p>
+
+<div class="actions">
+<button onclick="startVoiceCall()">📞 Voice call</button>
+<button class="danger" onclick="endVoiceCall()">End call</button>
+</div>
+<p id="callStatus" class="status">Choose a contact to make a voice call.</p>
+<div id="incomingCallPanel" class="call-panel hidden">
+<strong>Incoming voice call</strong>
+<p id="incomingCallText" class="small">Someone is calling you.</p>
+<div class="actions">
+<button onclick="acceptVoiceCall()">Accept</button>
+<button class="danger" onclick="rejectVoiceCall()">Decline</button>
+</div>
+</div>
+<audio id="remoteAudio" autoplay playsinline></audio>
+
 <div class="chat-box" id="messages"></div>
 <label>Message</label>
 <textarea id="messageText" rows="3" maxlength="5000" placeholder="Write your message..."></textarea>
@@ -125,11 +141,30 @@ let activeRecipient = null;
 let messageChannel = null;
 let contacts = [];
 
+// Voice-call state
+let activeCall = null;
+let peerConnection = null;
+let localStream = null;
+let incomingCall = null;
+let callUpdateChannel = null;
+let incomingCallChannel = null;
+let callBusy = false;
+
+// STUN helps peers discover their public network route.
+// A TURN relay is still needed for reliable calls on restrictive networks.
+const rtcConfig = {
+  iceServers: [{ urls: "stun:stun.l.google.com:19302" }]
+};
+
 const $ = id => document.getElementById(id);
 const contactStorageKey = () => "profcal_contacts_" + currentUser.id;
 
 function setStatus(id, message) {
   $(id).textContent = message;
+}
+
+function setCallStatus(message) {
+  setStatus("callStatus", message);
 }
 
 function validUUID(value) {
@@ -178,6 +213,7 @@ async function showApp(user) {
 
   renderContacts();
   await refreshRecent();
+  setupIncomingCallListener();
 
   if (messageChannel) await db.removeChannel(messageChannel);
   messageChannel = db.channel("profcal-messages-" + user.id)
@@ -384,6 +420,251 @@ async function sendMessage() {
   await refreshRecent();
 }
 
+// ---------------- VOICE CALLING ----------------
+
+function waitForIceGathering(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise(resolve => {
+    const timeout = setTimeout(resolve, 15000);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState === "complete") {
+        clearTimeout(timeout);
+        resolve();
+      }
+    });
+  });
+}
+
+function makePeerConnection() {
+  const pc = new RTCPeerConnection(rtcConfig);
+
+  pc.ontrack = event => {
+    const audio = $("remoteAudio");
+    audio.srcObject = event.streams[0];
+    audio.play().catch(() => {
+      setCallStatus("Tap the page once to allow call audio playback.");
+    });
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "connected") {
+      setCallStatus("Connected. You are on a voice call.");
+    } else if (pc.connectionState === "failed") {
+      setCallStatus("Connection failed. This network may need a TURN relay.");
+    } else if (pc.connectionState === "disconnected") {
+      setCallStatus("Call connection interrupted...");
+    }
+  };
+
+  return pc;
+}
+
+function setupIncomingCallListener() {
+  if (incomingCallChannel) db.removeChannel(incomingCallChannel);
+
+  incomingCallChannel = db.channel("profcal-incoming-" + currentUser.id)
+    .on("postgres_changes", {
+      event: "INSERT",
+      schema: "public",
+      table: "call_sessions",
+      filter: "callee_id=eq." + currentUser.id
+    }, payload => {
+      const call = payload.new;
+      if (call.status === "ringing" && !activeCall && !callBusy) {
+        incomingCall = call;
+        $("incomingCallText").textContent =
+          "Incoming call from " + getContactName(call.caller_id);
+        $("incomingCallPanel").classList.remove("hidden");
+        setCallStatus("Incoming call...");
+      }
+    })
+    .subscribe();
+}
+
+async function startVoiceCall() {
+  if (!currentUser) return;
+  if (!activeRecipient) {
+    setCallStatus("Choose a saved contact first.");
+    return;
+  }
+  if (activeCall || callBusy) {
+    setCallStatus("A call is already in progress.");
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setCallStatus("Microphone access requires HTTPS and a supported browser.");
+    return;
+  }
+
+  callBusy = true;
+  try {
+    setCallStatus("Requesting microphone permission...");
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: false
+    });
+
+    peerConnection = makePeerConnection();
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+    setCallStatus("Preparing the call...");
+    const offer = await peerConnection.createOffer();
+    await peerConnection.setLocalDescription(offer);
+    await waitForIceGathering(peerConnection);
+
+    const { data, error } = await db.from("call_sessions").insert({
+      caller_id: currentUser.id,
+      callee_id: activeRecipient,
+      status: "ringing",
+      offer: peerConnection.localDescription.toJSON()
+    }).select().single();
+
+    if (error) throw error;
+
+    activeCall = data;
+    watchCallUpdates(data.id);
+    setCallStatus("Calling " + getContactName(activeRecipient) + "...");
+  } catch (error) {
+    setCallStatus("Could not start call: " + error.message);
+    await cleanupVoiceCall();
+  } finally {
+    callBusy = false;
+  }
+}
+
+function watchCallUpdates(callId) {
+  if (callUpdateChannel) db.removeChannel(callUpdateChannel);
+
+  callUpdateChannel = db.channel("profcal-call-" + callId)
+    .on("postgres_changes", {
+      event: "UPDATE",
+      schema: "public",
+      table: "call_sessions",
+      filter: "id=eq." + callId
+    }, async payload => {
+      const call = payload.new;
+
+      if (call.status === "accepted" && call.answer &&
+          peerConnection && !peerConnection.currentRemoteDescription) {
+        try {
+          await peerConnection.setRemoteDescription(call.answer);
+          setCallStatus("Connecting audio...");
+        } catch (error) {
+          setCallStatus("Could not establish audio: " + error.message);
+          await cleanupVoiceCall();
+        }
+      } else if (["rejected", "ended", "missed"].includes(call.status)) {
+        setCallStatus(call.status === "rejected" ? "Call declined." :
+          call.status === "missed" ? "Call was not answered." : "Call ended.");
+        await cleanupVoiceCall();
+      }
+    })
+    .subscribe();
+}
+
+async function acceptVoiceCall() {
+  if (!incomingCall || activeCall || callBusy) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    setCallStatus("Microphone access requires HTTPS and a supported browser.");
+    return;
+  }
+
+  const call = incomingCall;
+  callBusy = true;
+
+  try {
+    setCallStatus("Requesting microphone permission...");
+    localStream = await navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: false
+    });
+
+    peerConnection = makePeerConnection();
+    localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+    const { data, error } = await db.from("call_sessions")
+      .select("*").eq("id", call.id).single();
+    if (error) throw error;
+    if (data.status !== "ringing") throw new Error("This call is no longer ringing.");
+
+    await peerConnection.setRemoteDescription(data.offer);
+    const answer = await peerConnection.createAnswer();
+    await peerConnection.setLocalDescription(answer);
+    await waitForIceGathering(peerConnection);
+
+    const { error: updateError } = await db.from("call_sessions").update({
+      answer: peerConnection.localDescription.toJSON(),
+      status: "accepted",
+      updated_at: new Date().toISOString()
+    }).eq("id", call.id);
+
+    if (updateError) throw updateError;
+
+    activeCall = call;
+    incomingCall = null;
+    $("incomingCallPanel").classList.add("hidden");
+    watchCallUpdates(call.id);
+    setCallStatus("Connecting audio...");
+  } catch (error) {
+    setCallStatus("Could not answer: " + error.message);
+    await cleanupVoiceCall();
+  } finally {
+    callBusy = false;
+  }
+}
+
+async function rejectVoiceCall() {
+  if (!incomingCall) return;
+  const call = incomingCall;
+  incomingCall = null;
+  $("incomingCallPanel").classList.add("hidden");
+
+  const { error } = await db.from("call_sessions").update({
+    status: "rejected",
+    updated_at: new Date().toISOString()
+  }).eq("id", call.id);
+
+  setCallStatus(error ? "Could not decline call: " + error.message : "Call declined.");
+}
+
+async function endVoiceCall() {
+  if (!activeCall) {
+    setCallStatus("There is no active call.");
+    return;
+  }
+
+  const callId = activeCall.id;
+  const { error } = await db.from("call_sessions").update({
+    status: "ended",
+    updated_at: new Date().toISOString()
+  }).eq("id", callId);
+
+  if (error) setCallStatus("Call ended locally. Server update: " + error.message);
+  else setCallStatus("Call ended.");
+
+  await cleanupVoiceCall();
+}
+
+async function cleanupVoiceCall() {
+  if (callUpdateChannel) {
+    await db.removeChannel(callUpdateChannel);
+    callUpdateChannel = null;
+  }
+  if (peerConnection) {
+    peerConnection.ontrack = null;
+    peerConnection.close();
+    peerConnection = null;
+  }
+  if (localStream) {
+    localStream.getTracks().forEach(track => track.stop());
+    localStream = null;
+  }
+  $("remoteAudio").srcObject = null;
+  activeCall = null;
+  incomingCall = null;
+  $("incomingCallPanel").classList.add("hidden");
+}
+
 async function copyMyId() {
   try {
     await navigator.clipboard.writeText(currentUser.id);
@@ -395,10 +676,17 @@ async function copyMyId() {
 }
 
 async function signOut() {
+  await cleanupVoiceCall();
+
+  if (incomingCallChannel) {
+    await db.removeChannel(incomingCallChannel);
+    incomingCallChannel = null;
+  }
   if (messageChannel) {
     await db.removeChannel(messageChannel);
     messageChannel = null;
   }
+
   await db.auth.signOut();
   currentUser = null;
   activeRecipient = null;
