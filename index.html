@@ -3,28 +3,43 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101b25">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PROF CAL</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
+:root{--bg:#0b1220;--panel:#131e30;--panel2:#1b2940;--mint:#58e0bd;--text:#f4f7fb;--muted:#9aabc0;--border:#293951}
 *{box-sizing:border-box}
-body{margin:0;background:#101b25;color:#f4f7fa;font-family:Arial,sans-serif}
-header{padding:24px;background:#172633;border-bottom:1px solid #29404e}
-h1{margin:0;color:#63e6be;font-size:27px}
-header p{color:#a9bac5;margin:7px 0 0}
-main{max-width:600px;margin:25px auto;padding:16px}
-.card{background:#172633;padding:22px;border-radius:16px;margin-bottom:18px}
-h2{margin-top:0}
-input,button{width:100%;padding:14px;margin:8px 0;border-radius:9px;font-size:15px}
-input{background:#0e1922;border:1px solid #36505e;color:white}
-button{background:#63e6be;color:#10231f;border:0;font-weight:bold;cursor:pointer}
-button.secondary{background:#29404e;color:white}
-#chat{min-height:180px;max-height:350px;overflow:auto;background:#0e1922;padding:12px;border-radius:10px}
-.msg{padding:10px;margin:8px 0;background:#29404e;border-radius:10px;overflow-wrap:anywhere}
-.mine{background:#176b58}
-small,.muted{color:#a9bac5}
-.hidden{display:none}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{padding:20px;text-align:center;border-bottom:1px solid var(--border)}
+header h1{margin:0;color:var(--mint);letter-spacing:2px}
+header p{margin:7px 0 0;color:var(--muted);font-size:13px}
+main{max-width:850px;margin:24px auto;padding:0 14px}
+.panel{background:var(--panel);border:1px solid var(--border);border-radius:15px;padding:18px;margin-bottom:16px}
+h2{font-size:18px;margin:0 0 14px}
+h3{font-size:15px;margin:0 0 12px;color:var(--mint)}
+input,textarea,button{font:inherit}
+input,textarea{width:100%;padding:13px;margin:6px 0 12px;border:1px solid var(--border);border-radius:9px;background:#0b1525;color:white;outline:none}
+input:focus,textarea:focus{border-color:var(--mint)}
+button{padding:12px 16px;border:0;border-radius:9px;background:var(--mint);color:#07151a;font-weight:bold;cursor:pointer}
+button.secondary{background:var(--panel2);color:white;border:1px solid var(--border)}
+button.danger{background:#48232b;color:#ffdce1}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.actions button{flex:1}
+.small{font-size:12px;color:var(--muted);word-break:break-all}
+.status{font-size:13px;color:var(--mint);min-height:18px;margin:8px 0}
+.hidden{display:none!important}
+.layout{display:grid;grid-template-columns:260px 1fr;gap:14px}
+.list-item{padding:12px;border-radius:9px;background:#0d192a;border:1px solid var(--border);margin:8px 0;cursor:pointer;overflow-wrap:anywhere}
+.list-item.active{border-color:var(--mint);background:#172b36}
+.list-item strong{display:block;font-size:14px}
+.list-item small{display:block;color:var(--muted);margin-top:5px}
+.chat-box{height:340px;overflow-y:auto;background:#0a1422;border:1px solid var(--border);border-radius:10px;padding:12px;margin:12px 0}
+.message{max-width:85%;padding:10px 12px;border-radius:12px;margin:9px 0;background:#1c2a40;overflow-wrap:anywhere}
+.message.mine{margin-left:auto;background:#145545}
+.message small{display:block;font-size:10px;color:#c0d4d4;margin-top:5px}
+#conversationTitle{color:var(--mint)}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+@media(max-width:650px){.layout{grid-template-columns:1fr}.chat-box{height:300px}}
 </style>
 </head>
 <body>
@@ -32,116 +47,370 @@ small,.muted{color:#a9bac5}
 <h1>PROF CAL</h1>
 <p>Your personal communication space</p>
 </header>
+
 <main>
-<section class="card" id="auth">
+<section id="authPanel" class="panel">
 <h2>Welcome to PROF CAL</h2>
-<p class="muted">Create an account or sign in to get started.</p>
-<input id="email" type="email" placeholder="Email address">
-<input id="password" type="password" placeholder="Password">
+<p class="small">Create an account or sign in to continue.</p>
+<label>Email address</label>
+<input id="email" type="email" placeholder="Enter your email">
+<label>Password</label>
+<input id="password" type="password" placeholder="Enter your password">
+<div class="actions">
 <button onclick="signUp()">Create account</button>
 <button class="secondary" onclick="signIn()">Sign in</button>
-<p id="authStatus" class="muted"></p>
+</div>
+<p id="authStatus" class="status"></p>
 </section>
 
-<section class="card hidden" id="messaging">
-<h2>Your account</h2>
-<p class="muted">Your PROF CAL user ID. Share it with someone you want to message.</p>
+<section id="appPanel" class="hidden">
+<div class="panel">
+<h2>Your PROF CAL account</h2>
+<p class="small">Your PROF CAL ID</p>
 <input id="myId" readonly>
-<button class="secondary" onclick="copyId()">Copy my user ID</button>
-<button class="secondary" onclick="signOut()">Sign out</button>
+<div class="actions">
+<button class="secondary" onclick="copyMyId()">Copy my ID</button>
+<button class="danger" onclick="signOut()">Sign out</button>
+</div>
+</div>
 
-<h2>Messages</h2>
-<input id="recipient" placeholder="Enter recipient's user ID">
-<div id="chat">Your conversations will appear here.</div>
-<input id="message" placeholder="Write a message..." maxlength="5000">
-<button onclick="sendMessage()">Send message</button>
-<p id="chatStatus" class="muted"></p>
+<div class="layout">
+<aside>
+<div class="panel">
+<h3>Add a contact</h3>
+<label>Contact name</label>
+<input id="contactName" placeholder="e.g. John">
+<label>PROF CAL ID</label>
+<input id="contactId" placeholder="Paste their account ID">
+<button style="width:100%" onclick="addContact()">Save contact</button>
+<p id="contactStatus" class="status"></p>
+</div>
+
+<div class="panel">
+<h3>Saved contacts</h3>
+<div id="contactsList"></div>
+</div>
+
+<div class="panel">
+<h3>Recent chats</h3>
+<div id="recentList"></div>
+<button class="secondary" style="width:100%;margin-top:8px" onclick="refreshRecent()">Refresh chats</button>
+</div>
+</aside>
+
+<section>
+<div class="panel">
+<h2 id="conversationTitle">Your messages</h2>
+<p id="conversationHint" class="small">Choose a contact or recent chat to start messaging.</p>
+<div class="chat-box" id="messages"></div>
+<label>Message</label>
+<textarea id="messageText" rows="3" maxlength="5000" placeholder="Write your message..."></textarea>
+<button style="width:100%" onclick="sendMessage()">Send message</button>
+<p id="messageStatus" class="status"></p>
+</div>
+</section>
+</div>
 </section>
 </main>
+
+<footer>PROF CAL • Stay connected</footer>
 
 <script>
 const SUPABASE_URL = "https://zfdibodyvwsuojmzfzyf.supabase.co";
 const SUPABASE_KEY = "sb_publishable_J0jGPf2my-4P3bt71fBjng_9Ud_QBUv";
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
 let currentUser = null;
-let channel = null;
+let activeRecipient = null;
+let messageChannel = null;
+let contacts = [];
 
-async function signUp(){
- const email=document.getElementById("email").value.trim();
- const password=document.getElementById("password").value;
- const status=document.getElementById("authStatus");
- if(!email||password.length<6){status.textContent="Enter an email and a password of at least 6 characters.";return;}
- const {error}=await db.auth.signUp({email,password});
- status.textContent=error?error.message:"Account request sent. Check your email if confirmation is required, then sign in.";
-}
+const $ = id => document.getElementById(id);
+const contactStorageKey = () => "profcal_contacts_" + currentUser.id;
 
-async function signIn(){
- const email=document.getElementById("email").value.trim();
- const password=document.getElementById("password").value;
- const status=document.getElementById("authStatus");
- const {data,error}=await db.auth.signInWithPassword({email,password});
- status.textContent=error?error.message:"";
- if(data.user) await showApp(data.user);
+function setStatus(id, message) {
+  $(id).textContent = message;
 }
 
-async function showApp(user){
- currentUser=user;
- document.getElementById("auth").classList.add("hidden");
- document.getElementById("messaging").classList.remove("hidden");
- document.getElementById("myId").value=user.id;
- await loadMessages();
- if(channel) await db.removeChannel(channel);
- channel=db.channel("prof-cal-messages")
- .on("postgres_changes",{event:"*",schema:"public",table:"messages"},()=>loadMessages())
- .subscribe();
+function validUUID(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
-async function loadMessages(){
- if(!currentUser)return;
- const recipient=document.getElementById("recipient").value.trim();
- if(!recipient){document.getElementById("chat").textContent="Enter the user ID of the person you want to message.";return;}
- const {data,error}=await db.from("messages").select("*")
- .or("and(sender_id.eq."+currentUser.id+",recipient_id.eq."+recipient+"),and(sender_id.eq."+recipient+",recipient_id.eq."+currentUser.id+")")
- .order("created_at",{ascending:true});
- const box=document.getElementById("chat");
- if(error){box.textContent=error.message;return;}
- box.innerHTML="";
- (data||[]).forEach(m=>{
-  const item=document.createElement("div");
-  item.className="msg"+(m.sender_id===currentUser.id?" mine":"");
-  item.textContent=(m.sender_id===currentUser.id?"You: ":"Them: ")+m.content;
-  box.appendChild(item);
- });
- box.scrollTop=box.scrollHeight;
+async function signUp() {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email || password.length < 6) {
+    setStatus("authStatus", "Enter an email and a password of at least 6 characters.");
+    return;
+  }
+  setStatus("authStatus", "Creating your account...");
+  const { error } = await db.auth.signUp({ email, password });
+  setStatus("authStatus", error ? error.message : "Account request sent. Check your email if confirmation is required, then sign in.");
 }
 
-async function sendMessage(){
- const recipient=document.getElementById("recipient").value.trim();
- const content=document.getElementById("message").value.trim();
- const status=document.getElementById("chatStatus");
- if(!recipient||!content){status.textContent="Enter a recipient ID and a message.";return;}
- if(recipient===currentUser.id){status.textContent="You cannot message yourself.";return;}
- const {error}=await db.from("messages").insert({
-  sender_id:currentUser.id,recipient_id:recipient,content
- });
- status.textContent=error?error.message:"Message sent.";
- if(!error){document.getElementById("message").value="";await loadMessages();}
+async function signIn() {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+  if (!email || !password) {
+    setStatus("authStatus", "Enter your email and password.");
+    return;
+  }
+  setStatus("authStatus", "Signing in...");
+  const { data, error } = await db.auth.signInWithPassword({ email, password });
+  if (error) {
+    setStatus("authStatus", error.message);
+    return;
+  }
+  await showApp(data.user);
 }
 
-async function copyId(){
- try{await navigator.clipboard.writeText(currentUser.id);alert("Your user ID has been copied.");}
- catch(e){alert("Select and copy the ID shown above.");}
+async function showApp(user) {
+  currentUser = user;
+  $("authPanel").classList.add("hidden");
+  $("appPanel").classList.remove("hidden");
+  $("myId").value = user.id;
+
+  try {
+    contacts = JSON.parse(localStorage.getItem(contactStorageKey()) || "[]");
+  } catch {
+    contacts = [];
+  }
+
+  renderContacts();
+  await refreshRecent();
+
+  if (messageChannel) await db.removeChannel(messageChannel);
+  messageChannel = db.channel("profcal-messages-" + user.id)
+    .on("postgres_changes", {
+      event: "*",
+      schema: "public",
+      table: "messages"
+    }, () => {
+      refreshRecent();
+      if (activeRecipient) loadMessages();
+    })
+    .subscribe();
 }
-async function signOut(){
- if(channel)await db.removeChannel(channel);
- await db.auth.signOut();
- currentUser=null;
- document.getElementById("messaging").classList.add("hidden");
- document.getElementById("auth").classList.remove("hidden");
+
+function saveContacts() {
+  localStorage.setItem(contactStorageKey(), JSON.stringify(contacts));
 }
-document.getElementById("recipient").addEventListener("change",loadMessages);
-db.auth.getSession().then(({data})=>{
- if(data.session)showApp(data.session.user);
+
+function getContactName(id) {
+  const found = contacts.find(c => c.id === id);
+  return found ? found.name : id.slice(0, 8) + "...";
+}
+
+function renderContacts() {
+  const list = $("contactsList");
+  list.replaceChildren();
+
+  if (!contacts.length) {
+    list.textContent = "No saved contacts yet.";
+    return;
+  }
+
+  contacts.forEach(contact => {
+    const item = document.createElement("div");
+    item.className = "list-item" + (activeRecipient === contact.id ? " active" : "");
+    const name = document.createElement("strong");
+    name.textContent = contact.name;
+    const id = document.createElement("small");
+    id.textContent = contact.id;
+    item.append(name, id);
+    item.onclick = () => openConversation(contact.id);
+    list.appendChild(item);
+  });
+}
+
+function addContact() {
+  const name = $("contactName").value.trim();
+  const id = $("contactId").value.trim();
+
+  if (!name || !id) {
+    setStatus("contactStatus", "Enter both the contact name and PROF CAL ID.");
+    return;
+  }
+  if (!validUUID(id)) {
+    setStatus("contactStatus", "That ID does not look valid. Check and try again.");
+    return;
+  }
+  if (id === currentUser.id) {
+    setStatus("contactStatus", "You cannot add your own account as a contact.");
+    return;
+  }
+
+  const existing = contacts.find(c => c.id === id);
+  if (existing) {
+    existing.name = name;
+  } else {
+    contacts.push({ name, id });
+  }
+
+  saveContacts();
+  renderContacts();
+  $("contactName").value = "";
+  $("contactId").value = "";
+  setStatus("contactStatus", "Contact saved successfully!");
+  openConversation(id);
+}
+
+async function openConversation(id) {
+  activeRecipient = id;
+  $("conversationTitle").textContent = "Chat with " + getContactName(id);
+  $("conversationHint").textContent = "PROF CAL ID: " + id;
+  renderContacts();
+  await loadMessages();
+}
+
+async function refreshRecent() {
+  if (!currentUser) return;
+
+  const list = $("recentList");
+  list.textContent = "Loading chats...";
+
+  const { data, error } = await db
+    .from("messages")
+    .select("sender_id,recipient_id,content,created_at")
+    .or("sender_id.eq." + currentUser.id + ",recipient_id.eq." + currentUser.id)
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    list.textContent = "Could not load recent chats.";
+    return;
+  }
+
+  const latest = new Map();
+  (data || []).forEach(message => {
+    const otherId = message.sender_id === currentUser.id
+      ? message.recipient_id : message.sender_id;
+    if (!latest.has(otherId)) latest.set(otherId, message);
+  });
+
+  list.replaceChildren();
+
+  latest.forEach((message, id) => {
+    const item = document.createElement("div");
+    item.className = "list-item" + (activeRecipient === id ? " active" : "");
+    const name = document.createElement("strong");
+    name.textContent = getContactName(id);
+    const preview = document.createElement("small");
+    preview.textContent = (message.sender_id === currentUser.id ? "You: " : "") +
+      message.content.slice(0, 55);
+    item.append(name, preview);
+    item.onclick = () => openConversation(id);
+    list.appendChild(item);
+  });
+
+  if (!latest.size) list.textContent = "Your recent conversations will appear here.";
+}
+
+async function loadMessages() {
+  if (!currentUser || !activeRecipient) return;
+
+  const box = $("messages");
+  box.textContent = "Loading messages...";
+
+  const filter = "and(sender_id.eq." + currentUser.id +
+    ",recipient_id.eq." + activeRecipient + "),and(sender_id.eq." +
+    activeRecipient + ",recipient_id.eq." + currentUser.id + ")";
+
+  const { data, error } = await db
+    .from("messages")
+    .select("*")
+    .or(filter)
+    .order("created_at", { ascending: true })
+    .limit(200);
+
+  box.replaceChildren();
+
+  if (error) {
+    box.textContent = "Could not load messages: " + error.message;
+    return;
+  }
+
+  if (!data || !data.length) {
+    box.textContent = "No messages yet. Say hello!";
+    return;
+  }
+
+  data.forEach(message => {
+    const bubble = document.createElement("div");
+    bubble.className = "message" +
+      (message.sender_id === currentUser.id ? " mine" : "");
+
+    const content = document.createElement("div");
+    content.textContent = message.content;
+
+    const time = document.createElement("small");
+    time.textContent = new Date(message.created_at).toLocaleString();
+
+    bubble.append(content, time);
+    box.appendChild(bubble);
+  });
+
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendMessage() {
+  if (!activeRecipient) {
+    setStatus("messageStatus", "Choose a contact or recent chat first.");
+    return;
+  }
+
+  const content = $("messageText").value.trim();
+  if (!content) {
+    setStatus("messageStatus", "Type a message first.");
+    return;
+  }
+
+  setStatus("messageStatus", "Sending...");
+
+  const { error } = await db.from("messages").insert({
+    sender_id: currentUser.id,
+    recipient_id: activeRecipient,
+    content
+  });
+
+  if (error) {
+    setStatus("messageStatus", error.message);
+    return;
+  }
+
+  $("messageText").value = "";
+  setStatus("messageStatus", "Message sent!");
+  await loadMessages();
+  await refreshRecent();
+}
+
+async function copyMyId() {
+  try {
+    await navigator.clipboard.writeText(currentUser.id);
+    alert("Your PROF CAL ID has been copied!");
+  } catch {
+    $("myId").select();
+    alert("Select and copy your PROF CAL ID.");
+  }
+}
+
+async function signOut() {
+  if (messageChannel) {
+    await db.removeChannel(messageChannel);
+    messageChannel = null;
+  }
+  await db.auth.signOut();
+  currentUser = null;
+  activeRecipient = null;
+  contacts = [];
+  $("appPanel").classList.add("hidden");
+  $("authPanel").classList.remove("hidden");
+  $("messages").replaceChildren();
+  setStatus("authStatus", "You have signed out.");
+}
+
+db.auth.getSession().then(({ data }) => {
+  if (data.session) showApp(data.session.user);
 });
 </script>
 </body>
